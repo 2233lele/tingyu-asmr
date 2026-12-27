@@ -2,6 +2,13 @@
 
 ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板适配。
 
+## 两个版本
+
+- **Local 版**（`main` 分支，`tingyu-local.apk`）：数据只存本机，导入 / 导出备份
+- **Server 版**（`server` 分支，`tingyu-server.apk`）：可连接自建服务器，多设备同步，自建教程见 `server` 分支 README
+
+Releases 里两个安装包都有，按需下载。
+
 ## 功能
 
 ### 作品库
