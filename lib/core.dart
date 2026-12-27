@@ -1,5 +1,6 @@
 // 樱册 SakuraLog core: data model, settings normalization, merge, search,
 // translation helpers. Ported from gallog-web index.html + native 3.2 logic so
+// phone / web / Flutter share one sync shape.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -39,6 +40,7 @@ String? sourceKey(String name) {
 /// Normalize settings from either shape:
 /// web {theme:"light/dark/auto", sort:"recent/rating", sources:{key:bool}}
 /// native {theme:0/1/2, sort:0/1, sourceOrder:[names], sourceOff:[names]}
+/// Result keeps both shapes in sync.
 Json normalizeSettings(dynamic raw) {
   final s = <String, dynamic>{
     'nsfw': false,
@@ -92,6 +94,7 @@ Json normalizeSettings(dynamic raw) {
   return s;
 }
 
+/// Serialize for sync/export in the native-compatible shape (numeric
 /// theme/sort + sourceOrder/sourceOff), keeping web fields too.
 Json serializeData(Json data, String langPref) {
   final s = normalizeSettings(data['settings']);
@@ -156,7 +159,7 @@ List<Map<String, String>> mergeTagsMeta(dynamic a, dynamic b) {
 }
 
 /// Keep tags / tagsMeta / tagIds mutually consistent on a record.
-void alignTagFields(Json r) {
+void syncTagFields(Json r) {
   final meta = tagsMetaOf(r);
   final tags = asStrList(r['tags']);
   for (final m in meta) {
@@ -203,7 +206,7 @@ Json mergeData(Json a, Json b) {
       ...asJson(winner['sourceIds']),
       for (final e in ids.entries) sourceName(e.key): e.value,
     };
-    alignTagFields(winner);
+    syncTagFields(winner);
     byId[id] = winner;
   }
   final tomb = <String, dynamic>{...asJson(a['tombstones']), ...asJson(b['tombstones'])};
@@ -1316,7 +1319,7 @@ List<Json> mergeResults(List<Json> list) {
       hit['score'] =
           asDouble(hit['score']) > asDouble(r['score']) ? hit['score'] : r['score'];
       if (r['galClass'] == 'gal') hit['galClass'] = 'gal';
-      alignTagFields(hit);
+      syncTagFields(hit);
     }
   }
   return out;
@@ -1359,7 +1362,7 @@ Json mergeWorkInto(Json hit, Json r) {
   hit['nsfw'] = asBool(hit['nsfw']) || asBool(r['nsfw']);
   hit['blocked'] = asBool(hit['blocked']) || asBool(r['blocked']);
   if (asDouble(hit['score']) <= 0 && asDouble(r['score']) > 0) hit['score'] = r['score'];
-  alignTagFields(hit);
+  syncTagFields(hit);
   return hit;
 }
 
@@ -1426,6 +1429,24 @@ Future<dynamic> httpPostJson(String url, dynamic payload,
     return jsonDecode(body);
   } catch (_) {
     return null;
+  }
+}
+
+/// Raw request returning (status, body) — used by sync.
+Future<(int, String)> httpRaw(String method, String url,
+    {String? body, Map<String, String>? headers}) async {
+  try {
+    final req = await _http.openUrl(method, Uri.parse(url));
+    headers?.forEach(req.headers.set);
+    if (body != null) {
+      req.headers.contentType = ContentType.json;
+      req.write(body);
+    }
+    final res = await req.close().timeout(const Duration(seconds: 15));
+    final text = await res.transform(utf8.decoder).join();
+    return (res.statusCode, text);
+  } catch (_) {
+    return (0, '');
   }
 }
 
@@ -1520,7 +1541,7 @@ Json vndbWork(Json x) {
     '_bonus': 25,
     'score': asDouble(x['rating']) > 0 ? asDouble(x['rating']) / 10 : 0,
   });
-  alignTagFields(r);
+  syncTagFields(r);
   return r;
 }
 
@@ -1608,6 +1629,32 @@ Future<List<Json>> searchBangumi(String kw) async {
   });
   final settled = await Future.wait(futures);
   return settled.whereType<Json>().toList();
+}
+
+Future<List<Json>> searchSteam(String kw, String serverBase) async {
+  // Via our Pages worker /api/steam (Visual Novel tag search + fallback).
+  final base = serverBase.replaceAll(RegExp(r'/+$'), '');
+  final j = await httpGetJson('$base/api/steam?term=${Uri.encodeComponent(kw)}');
+  if (j is! Map) return [];
+  final out = <Json>[];
+  for (final e in asList(j['items'])) {
+    final x = asJson(e);
+    final vn = asBool(x['vn']);
+    final name = asStr(x['name']);
+    if (!vn && RegExp(r'体验版|試玩版|\bdemo\b', caseSensitive: false).hasMatch(name)) continue;
+    final r = baseWork('Steam', asStr(x['id']),
+        'https://store.steampowered.com/app/${asStr(x['id'])}');
+    r.addAll({
+      'title': name,
+      'coverUrl': asStr(x['tiny_image']),
+      'releaseDate': asStr(x['releaseDate']),
+      'tags': vn ? ['Visual Novel'] : <String>[],
+      'galClass': vn ? 'gal' : 'unknown',
+      '_bonus': vn ? 15 : -40,
+    });
+    out.add(r);
+  }
+  return out;
 }
 
 // ---------- DLsite (ASMR) ----------
@@ -1984,7 +2031,7 @@ Future<List<Json>> searchDlsite(String kw, {bool withPage = false, int limit = 1
 
 Future<List<Json>> searchStub(String kw) async => [];
 
-Future<List<Json>> runSearch(String kw, Json settings) async {
+Future<List<Json>> runSearch(String kw, Json settings, String serverBase) async {
   final nsfwOn = asBool(settings['nsfw']);
   var all = await searchDlsite(kw)
       .timeout(const Duration(seconds: 15), onTimeout: () => <Json>[])
@@ -2151,7 +2198,8 @@ String srcIdOf(Json r, List<String> names) {
     final v = asStr(r['externalId']);
     if (v.isNotEmpty) return v;
   }
-    final url = '${asStr(r['externalUrl'])} ${asStr(r['id'])}';
+  // parse from externalUrl / record id (native/web synced shapes)
+  final url = '${asStr(r['externalUrl'])} ${asStr(r['id'])}';
   if (want.contains('vndb')) {
     final m = RegExp(r'vndb\.org/(v\d+)').firstMatch(url) ??
         RegExp(r'^(v\d+)$').firstMatch(asStr(r['id']));
