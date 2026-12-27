@@ -2,12 +2,6 @@
 
 ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板适配。
 
-## 截图
-
-| 作品详情 | 探索 | 统计 | 管理 |
-|---|---|---|---|
-| ![作品详情](docs/screenshots/detail.svg) | ![探索](docs/screenshots/search.svg) | ![统计](docs/screenshots/stats.svg) | ![管理](docs/screenshots/manage.svg) |
-
 ## 功能
 
 ### 作品库
