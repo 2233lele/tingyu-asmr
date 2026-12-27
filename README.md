@@ -20,7 +20,7 @@ Server 版需要一个自己的后端，推荐 Cloudflare Pages + KV（免费额
 
 1. 注册 Cloudflare，创建一个 KV 命名空间（如 `tingyu-data`）
 2. 创建 Pages 项目，把 KV 绑定到项目（绑定名自定，如 `DATA`）
-3. 写一个 Pages Function / Worker，提供接口：
+3. 后端代码不用自己写：`main` 分支的 `server/worker.js` 就是现成的，部署步骤见 `main` 分支 `server/README.md`。它提供接口：
    - `GET /api/asmr-data`：校验密码头，返回 KV 里的数据 JSON
    - `PUT /api/asmr-data`：校验密码头，把请求体 JSON 存入 KV
    - `POST /api/password`：校验旧密码，更新密码哈希
