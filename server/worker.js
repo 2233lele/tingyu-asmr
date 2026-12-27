@@ -1,97 +1,170 @@
 // 听羽 Server 版后端（Cloudflare Worker / Pages 高级模式 _worker.js 通用版）
 // 个人数据同步专用，不是代理服务。无预填地址、无默认密码。
-//
-// 部署前准备：
-// 1. 创建一个 KV 命名空间，绑定到本 Worker，绑定名必须是 DATA。
-// 2. 设置环境变量（Secret）SYNC_PASSWORD = 你自己的同步密码（至少 6 位）。
-//    首次用该密码登录后，可在 App 里改密码；新密码只存 SHA-256 哈希在 KV。
-// 详细步骤见同目录 README.md。
-//
-// 接口：
-//   GET  /api/asmr-data  校验密码头，返回 KV 里的数据 JSON
-//   PUT  /api/asmr-data  校验密码头，把请求体 JSON 存入 KV
-//   POST /api/password   校验旧密码，更新密码哈希
-// 密码头二选一：X-Sync-Password / Authorization: Bearer <密码>
-// 无密码或错密码返回 401。
+// 安全：PBKDF2 加盐哈希存密码、恒定时间比较、失败限流锁定、失败延迟、
+//       新密码至少 12 位、请求体上限。初始密码建议 16 位以上随机。
+// 部署：KV 绑定名 DATA，Secret SYNC_PASSWORD=<redacted>
+// 接口：GET/PUT /api/asmr-data，POST /api/password
+// 密码头：X-Sync-Password / Authorization: Bearer <密码>；错密码 401，爆破 429。
+
+const MIN_PASSWORD = 12;          // 新密码最少 12 位（建议 16 位以上随机）
+const MAX_PASSWORD = 128;
+const MAX_BODY = 5 * 1024 * 1024; // PUT 数据上限 5MB
+const PBKDF2_ITER = 100000;
+// 失败限流（单实例内存，尽力而为；另建议在 Cloudflare 开 WAF 限速规则）
+const RL_MAX_FAILS = 8;           // 10 分钟内失败 8 次
+const RL_WINDOW_MS = 10 * 60 * 1000;
+const RL_LOCK_MS = 15 * 60 * 1000; // 锁定 15 分钟
+const rlMap = new Map();
+
+function clientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || "unknown";
+}
+function rlCheck(ip) {
+  const e = rlMap.get(ip);
+  if (!e) return 0;
+  const now = Date.now();
+  if (e.lockUntil > now) return Math.ceil((e.lockUntil - now) / 1000);
+  if (now - e.windowStart > RL_WINDOW_MS) rlMap.delete(ip);
+  return 0;
+}
+function rlFail(ip) {
+  const now = Date.now();
+  let e = rlMap.get(ip);
+  if (!e || now - e.windowStart > RL_WINDOW_MS) e = { fails: 0, windowStart: now, lockUntil: 0 };
+  e.fails += 1;
+  if (e.fails >= RL_MAX_FAILS) e.lockUntil = now + RL_LOCK_MS;
+  rlMap.set(ip, e);
+  if (rlMap.size > 10000) rlMap.clear(); // 防内存膨胀
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 恒定时间比较：先哈希成等长字节，再逐字节异或累加，不提前返回
+async function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(String(a))),
+    crypto.subtle.digest("SHA-256", enc.encode(String(b))),
+  ]);
+  const va = new Uint8Array(ha), vb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < va.length; i++) diff |= va[i] ^ vb[i];
+  return diff === 0;
+}
 
 async function sha256Hex(s) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-function json(obj, status = 200) {
+async function pbkdf2Hash(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITER }, key, 256);
+  return `pbkdf2$${PBKDF2_ITER}$${b64(salt)}$${b64(new Uint8Array(bits))}`;
+}
+async function pbkdf2Verify(pw, stored) {
+  const parts = stored.split("$");
+  if (parts.length !== 4) return false;
+  const iter = parseInt(parts[1], 10);
+  if (!iter || iter < 10000 || iter > 1000000) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: unb64(parts[2]), iterations: iter }, key, 256);
+  return timingSafeEqual(b64(new Uint8Array(bits)), parts[3]);
+}
+
+function json(obj, status = 200, extra = {}) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store",
+               "X-Content-Type-Options": "nosniff", ...extra },
   });
 }
 
 function requestPassword(request) {
   const auth = request.headers.get("Authorization") || "";
-  return (
-    request.headers.get("X-Sync-Password") ||
-    (auth.startsWith("Bearer ") ? auth.slice(7) : "")
-  );
+  const pw = request.headers.get("X-Sync-Password") ||
+    request.headers.get("X-GalLog-Password") ||
+    (auth.startsWith("Bearer ") ? auth.slice(7) : "");
+  return pw.length <= MAX_PASSWORD ? pw : "";
 }
 
-async function passwordOk(env, pw) {
-  if (!pw) return false;
-  const storedHash = await env.DATA.get("auth:hash");
-  if (storedHash) return (await sha256Hex(pw)) === storedHash;
-  // 还没改过密码时，用部署时设置的 SYNC_PASSWORD。
-  return !!env.SYNC_PASSWORD && pw === env.SYNC_PASSWORD;
+// 返回 "ok" | "bad" | "locked:<秒>"
+async function authGate(request, env, pw) {
+  const ip = clientIp(request);
+  const wait = rlCheck(ip);
+  if (wait > 0) return `locked:${wait}`;
+  let ok = false;
+  const stored = env.DATA ? await env.DATA.get("auth:hash") : null;
+  if (pw && stored && stored.startsWith("pbkdf2$")) ok = await pbkdf2Verify(pw, stored);
+  else if (pw && stored) ok = await timingSafeEqual(await sha256Hex(pw), stored); // 旧版哈希兼容
+  else if (pw && env.SYNC_PASSWORD) ok = await timingSafeEqual(pw, env.SYNC_PASSWORD);
+  else await timingSafeEqual(pw || "", "dummy-password-for-timing"); // 抹平时序
+  if (ok) {
+    rlMap.delete(ip);
+    // 旧版 SHA-256 哈希或初始密码：成功后自动升级为 PBKDF2 加盐哈希
+    if (!stored || !stored.startsWith("pbkdf2$")) {
+      try { await env.DATA.put("auth:hash", await pbkdf2Hash(pw)); } catch {}
+    }
+    return "ok";
+  }
+  rlFail(ip);
+  await sleep(600); // 失败延迟，拖慢爆破
+  return "bad";
+}
+function authFail(gate) {
+  if (gate.startsWith("locked:"))
+    return json({ error: "too many attempts" }, 429, { "Retry-After": gate.slice(7) });
+  return json({ error: "unauthorized" }, 401);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
-    if (url.pathname === "/api/password") {
+    if (pathname === "/api/password") {
       if (request.method !== "POST") return json({ error: "method" }, 405);
       let body;
-      try {
-        body = await request.json();
-      } catch {
-        return json({ error: "bad json" }, 400);
-      }
-      const current =
-        requestPassword(request) ||
-        (typeof body.currentPassword === "string" ? body.currentPassword : "");
-      if (!(await passwordOk(env, current))) return json({ error: "unauthorized" }, 401);
+      try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const current = requestPassword(request) ||
+        (typeof body.currentPassword === "string" ? body.currentPassword.slice(0, MAX_PASSWORD) : "");
+      const gate = await authGate(request, env, current);
+      if (gate !== "ok") return authFail(gate);
       const next = typeof body.newPassword === "string" ? body.newPassword : "";
-      if (next.length < 6) return json({ error: "password too short" }, 400);
-      await env.DATA.put("auth:hash", await sha256Hex(next));
+      if (next.length < MIN_PASSWORD || next.length > MAX_PASSWORD)
+        return json({ error: "password too short" }, 400);
+      await env.DATA.put("auth:hash", await pbkdf2Hash(next));
       return json({ ok: true });
     }
 
-    if (url.pathname === "/api/asmr-data") {
-      if (!(await passwordOk(env, requestPassword(request)))) {
-        return json({ error: "unauthorized" }, 401);
-      }
+    if (pathname === "/api/asmr-data") {
+      const gate = await authGate(request, env, requestPassword(request));
+      if (gate !== "ok") return authFail(gate);
       if (request.method === "GET") {
         const raw = await env.DATA.get("asmr-data");
         return new Response(
-          raw ||
-            JSON.stringify({ records: [], categories: [], settings: {}, tombstones: {}, updatedAt: 0 }),
-          { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
-        );
+          raw || JSON.stringify({ records: [], categories: [], settings: {}, tombstones: {}, updatedAt: 0 }),
+          { headers: { "Content-Type": "application/json", "Cache-Control": "no-store",
+                       "X-Content-Type-Options": "nosniff" } });
       }
       if (request.method === "PUT") {
+        const len = parseInt(request.headers.get("Content-Length") || "0", 10);
+        if (len > MAX_BODY) return json({ error: "too large" }, 413);
         const body = await request.text();
+        if (body.length > MAX_BODY) return json({ error: "too large" }, 413);
         let parsed;
-        try {
-          parsed = JSON.parse(body);
-        } catch {
-          return json({ error: "bad json" }, 400);
-        }
-        if (!Array.isArray(parsed.records)) return json({ error: "bad shape" }, 400);
+        try { parsed = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
+        if (!parsed || !Array.isArray(parsed.records)) return json({ error: "bad shape" }, 400);
         await env.DATA.put("asmr-data", body);
         return json({ ok: true, updatedAt: parsed.updatedAt || Date.now() });
       }
       return json({ error: "method" }, 405);
     }
 
-    // Pages 高级模式：其余路径交给静态资源；纯 Worker 部署没有 ASSETS 时返回 404。
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return json({ error: "not found" }, 404);
   },

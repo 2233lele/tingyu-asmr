@@ -34,7 +34,7 @@ ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板�
 
 1. 按 [`server/README.md`](server/README.md) 部署后端：
    Cloudflare 建 KV → 部署 `server/worker.js` → 绑定 KV（变量名 `DATA`）
-   → 设置机密 `SYNC_PASSWORD` 为你的同步密码。
+   → 设置机密 `SYNC_PASSWORD` 为你的同步密码（至少 12 位，建议 16 位以上随机）。
 2. 部署后得到地址，如 `your-worker.your-name.workers.dev`。
 3. 打开线上版 App → 管理页「云同步」→ 填地址（只填域名即可，自动补 https）
    和密码 → 点立即同步。之后自动同步，也可在 App 里改密码。

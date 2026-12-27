@@ -34,9 +34,9 @@ class Pal {
 const _extraI18n = <String, Map<String, String>>{
   'zh-CN': {
     'autoSync': '自动同步', 'autoSyncDesc': '改动约 1 秒后上传，打开自动拉取',
-    'changePw': '改密码', 'oldPw': '旧密码', 'newPw': '新密码（至少 6 位）',
+    'changePw': '改密码', 'oldPw': '旧密码', 'newPw': '新密码（至少 12 位）',
     'confirmPw': '确认新密码', 'pwChanged': '密码已修改', 'pwMismatch': '两次新密码不一致',
-    'pwTooShort': '新密码至少 6 位', 'save': '保存', 'cancel': '取消',
+    'pwTooShort': '新密码至少 12 位', 'save': '保存', 'cancel': '取消',
     'rename': '改名', 'delete': '删除', 'lastSync': '上次同步', 'never': '从未',
     'syncing': '同步中…', 'openFail': '打不开链接，已复制', 'copied': '链接已复制',
     'previewAdd': '加入我的库', 'developer': '社团', 'tags': '标签',
@@ -44,9 +44,9 @@ const _extraI18n = <String, Map<String, String>>{
   },
   'zh-TW': {
     'autoSync': '自動同步', 'autoSyncDesc': '改動約 1 秒後上傳，打開自動拉取',
-    'changePw': '改密碼', 'oldPw': '舊密碼', 'newPw': '新密碼（至少 6 位）',
+    'changePw': '改密碼', 'oldPw': '舊密碼', 'newPw': '新密碼（至少 12 位）',
     'confirmPw': '確認新密碼', 'pwChanged': '密碼已修改', 'pwMismatch': '兩次新密碼不一致',
-    'pwTooShort': '新密碼至少 6 位', 'save': '儲存', 'cancel': '取消',
+    'pwTooShort': '新密碼至少 12 位', 'save': '儲存', 'cancel': '取消',
     'rename': '改名', 'delete': '刪除', 'lastSync': '上次同步', 'never': '從未',
     'syncing': '同步中…', 'openFail': '打不開連結，已複製', 'copied': '連結已複製',
     'previewAdd': '加入我的庫', 'developer': '社團', 'tags': '標籤',
@@ -69,7 +69,7 @@ const _extraI18n = <String, Map<String, String>>{
     'changePw': 'Change password', 'oldPw': 'Current password',
     'newPw': 'New password (6+ chars)', 'confirmPw': 'Confirm new password',
     'pwChanged': 'Password changed', 'pwMismatch': 'New passwords do not match',
-    'pwTooShort': 'Use at least 6 characters', 'save': 'Save', 'cancel': 'Cancel',
+    'pwTooShort': 'Use at least 12 characters', 'save': 'Save', 'cancel': 'Cancel',
     'rename': 'Rename', 'delete': 'Delete', 'lastSync': 'Last sync', 'never': 'Never',
     'syncing': 'Syncing…', 'openFail': 'Could not open link — copied instead',
     'copied': 'Link copied', 'previewAdd': 'Add to my library',
@@ -79,7 +79,11 @@ const _extraI18n = <String, Map<String, String>>{
 };
 
 String normalizeServer(String v) {
-  var u = v.trim().replaceAll(RegExp(r'/+$'), '');
+  var u = v.trim().replaceAll(RegExp(r'\s+'), '');
+  u = u.replaceAll(RegExp(r'/+$'), '');
+  // Tolerate pasting the full API URL instead of just the host.
+  u = u.replaceAll(RegExp(r'/api/(asmr-data|data|password)$'), '');
+  u = u.replaceAll(RegExp(r'/+$'), '');
   if (u.isEmpty) return u;
   if (u.startsWith('//')) u = 'https:$u';
   else if (!u.contains('://')) u = 'https://$u';
@@ -94,6 +98,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   bool loaded = false;
   bool syncing = false;
   String lastSyncText = '';
+  String lastSyncError = '';
   Directory? _dir;
   Timer? _pushTimer;
   Timer? _pollTimer;
@@ -255,7 +260,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String get _base => normalizeServer(server);
-  Map<String, String> get _authHeaders => {'X-Sync-Password': password};
+  Map<String, String> get _authHeaders => {
+        'X-Sync-Password': password.trim(),
+        'X-GalLog-Password': password.trim(),
+        'Authorization': 'Bearer ${password.trim()}',
+        'Accept': 'application/json',
+      };
 
   Future<void> _pull() async {
     final (status, body) = await httpRaw('GET', '$_base/api/asmr-data', headers: _authHeaders);
@@ -283,13 +293,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final (status, body) = await httpRaw('GET', '$_base/api/asmr-data', headers: _authHeaders);
       if (status == 401) return 'wrongPw';
-      if (status != 200) throw Exception('http $status');
+      if (status != 200) { lastSyncError = 'HTTP $status'; throw Exception('http $status'); }
       data = mergeData(data, asJson(jsonDecode(body)));
       data['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
       final (putStatus, _) = await httpRaw('PUT', '$_base/api/asmr-data',
           body: jsonEncode(serializeData(data, langPref)), headers: _authHeaders);
       if (putStatus == 401) return 'wrongPw';
-      if (putStatus != 200) throw Exception('http $putStatus');
+      if (putStatus != 200) { lastSyncError = 'HTTP $putStatus'; throw Exception('http $putStatus'); }
       _lastRemoteUpdatedAt = asInt(data['updatedAt']);
       final now = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
@@ -299,8 +309,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       await _savePrefs();
       unawaited(refreshStaleDlsite());
       _retryTimer?.cancel();
+      lastSyncError = '';
       return null;
-    } catch (_) {
+    } catch (e) {
+      if (lastSyncError.isEmpty) lastSyncError = e.toString();
       if (autoSync) {
         _retryTimer?.cancel();
         _retryTimer =
@@ -316,7 +328,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   Future<String?> changePassword(String current, String next) async {
     final (status, _) = await httpRaw('POST', '$_base/api/password',
         body: jsonEncode({'currentPassword': current, 'newPassword': next}),
-        headers: {'X-Sync-Password': current});
+        headers: {
+          'X-Sync-Password': current.trim(),
+          'X-GalLog-Password': current.trim(),
+          'Authorization': 'Bearer ${current.trim()}',
+          'Accept': 'application/json',
+        });
     if (status == 200) {
       password = next;
       await _savePrefs();
@@ -3492,7 +3509,9 @@ class _SyncPageState extends State<SyncPage> {
                                 context,
                                 err == null
                                     ? store.t('syncDone')
-                                    : store.t(err));
+                                    : (store.lastSyncError.isEmpty
+                                        ? store.t(err)
+                                        : '${store.t(err)} (${store.lastSyncError})'));
                           },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
