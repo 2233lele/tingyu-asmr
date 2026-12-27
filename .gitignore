@@ -1,4 +1,4 @@
 .dart_tool/
 build/
-*.iml
 local.properties
+*.iml

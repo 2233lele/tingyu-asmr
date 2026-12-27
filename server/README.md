@@ -1,6 +1,6 @@
 # 听羽后端（自建服务器）
 
-Server 版 App 需要一个自己的后端才能多设备同步。这里是一份可直接部署的
+线上版 App 需要一个自己的后端才能多设备同步。这里是一份可直接部署的
 Cloudflare Worker 代码：[`worker.js`](worker.js)。免费额度够个人用，
 不用自有域名，部署后用 Cloudflare 给的子域名即可。
 
@@ -18,7 +18,7 @@ Cloudflare Worker 代码：[`worker.js`](worker.js)。免费额度够个人用�
    名称 `SYNC_PASSWORD`，值填你自己的同步密码（至少 6 位）。
    不要把密码写进代码或提交到仓库。
 6. 部署后得到地址，如 `your-worker.your-name.workers.dev`。
-7. 打开 Server 版 App → 管理页「云同步」，填地址（只填域名即可）
+7. 打开 线上版 App → 管理页「云同步」，填地址（只填域名即可）
    和密码，点立即同步。之后可在 App 里改密码，
    新密码只存 SHA-256 哈希在 KV 里。
 
@@ -30,7 +30,7 @@ Cloudflare Worker 代码：[`worker.js`](worker.js)。免费额度够个人用�
 | `/api/asmr-data` | PUT | 校验密码头，把请求体 JSON 存入 KV |
 | `/api/password` | POST | 校验旧密码，更新密码哈希 |
 
-- 密码头三选一：`X-Sync-Password`、`X-GalLog-Password`、
+- 密码头二选一：`X-Sync-Password`、
   `Authorization: Bearer <密码>`；无密码或错密码返回 401。
 - 数据合并在 App 端做：记录按 id、更新时间新者胜，
   删除用墓碑同步，分类取并集；后端只负责存取整份 JSON。
@@ -39,4 +39,4 @@ Cloudflare Worker 代码：[`worker.js`](worker.js)。免费额度够个人用�
 
 - 这是个人同步后端，不要公开你的地址和密码；
   谁拿到密码谁就能读写你的库。
-- Local 版不需要后端，数据只存本机。
+- 本地版不需要后端，数据只存本机。

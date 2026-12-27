@@ -11,7 +11,7 @@
 //   GET  /api/asmr-data  校验密码头，返回 KV 里的数据 JSON
 //   PUT  /api/asmr-data  校验密码头，把请求体 JSON 存入 KV
 //   POST /api/password   校验旧密码，更新密码哈希
-// 密码头三选一：X-Sync-Password / X-GalLog-Password / Authorization: Bearer <密码>
+// 密码头二选一：X-Sync-Password / Authorization: Bearer <密码>
 // 无密码或错密码返回 401。
 
 async function sha256Hex(s) {
@@ -30,7 +30,6 @@ function requestPassword(request) {
   const auth = request.headers.get("Authorization") || "";
   return (
     request.headers.get("X-Sync-Password") ||
-    request.headers.get("X-GalLog-Password") ||
     (auth.startsWith("Bearer ") ? auth.slice(7) : "")
   );
 }
