@@ -1767,7 +1767,10 @@ Json parseDlsitePage(String html) {
         .where((e) => e.isNotEmpty)
         .toList();
   }
-  out['voiceActors'] = rowNames(['声優', '聲優', '声优', 'CV', '出演']);
+  out['voiceActors'] = rowNames(['声優', '聲優', '声优', 'CV', '出演', 'キャスト', '配役'])
+      .map((e) => e.contains(':') || e.contains('：')
+          ? e.split(RegExp(r'[:：]')).last.trim() : e)
+      .where((e) => e.isNotEmpty).toList();
   if ((out['voiceActors'] as List).isEmpty) {
     out['voiceActors'] = parseCvNames(_stripHtml(html));
   }
@@ -1807,6 +1810,25 @@ Json parseDlsitePage(String html) {
 /// but 社团/声优/标签/简介 stayed empty).
 /// CV names from free text: CV：白沢サヤカ / 声優：… patterns (intro/cover text).
 List<String> parseCvNames(String text) {
+  // cast section (games often list VA only here, no voice_by/asmr-300):
+  // ◆キャスト ちえ:小波すず, ナビ娘:古都ことり ◆企画…
+  final cast = RegExp(r'(?:キャスト|配役)\s*[:：]?\s*([\s\S]{2,160}?)(?=◆|$)')
+      .firstMatch(text);
+  if (cast != null) {
+    final seg = cast.group(1)!;
+    final pairs = RegExp(r'[^:：、,/／\s◆]{1,20}\s*[:：]\s*([^\s、,/／◆（(【]{2,20})')
+        .allMatches(seg)
+        .map((m) => m.group(1)!.trim())
+        .where((e) => e.isNotEmpty && !e.contains('http'))
+        .toList();
+    if (pairs.isNotEmpty) return pairs;
+    final plain = seg.split(RegExp(r'[、,/／\n]'))
+        .map((e) => e.trim())
+        .where((e) => e.length >= 2 && e.length <= 20)
+        .toList();
+    if (plain.isNotEmpty) return plain;
+  }
+
   for (final re in [
     RegExp(r'(?:CV|声優|聲優|声优)\s*[:：]\s*([^\n\r<（(【\[|/]{2,40})'),
   ]) {

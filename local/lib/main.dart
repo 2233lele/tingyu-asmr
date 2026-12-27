@@ -35,14 +35,14 @@ const _extraI18n = <String, Map<String, String>>{
     'save': '保存', 'cancel': '取消',
     'rename': '改名', 'delete': '删除', 'never': '从未',
     'openFail': '打不开链接，已复制', 'copied': '链接已复制',
-    'previewAdd': '加入我的库', 'developer': '社团', 'tags': '标签',
+    'previewAdd': '加入我的库', 'developer': '社团', 'voiceActor': '声优', 'trial': '试听', 'tags': '标签',
     'description': '简介', 'originalTitle': '原名', 'source': '来源', 'retry': '重试',
   },
   'zh-TW': {
     'save': '儲存', 'cancel': '取消',
     'rename': '改名', 'delete': '刪除', 'never': '從未',
     'openFail': '打不開連結，已複製', 'copied': '連結已複製',
-    'previewAdd': '加入我的庫', 'developer': '社團', 'tags': '標籤',
+    'previewAdd': '加入我的庫', 'developer': '社團', 'voiceActor': '聲優', 'trial': '試聽', 'tags': '標籤',
     'description': '簡介', 'originalTitle': '原名', 'source': '來源', 'retry': '重試',
   },
   'ja': {
@@ -50,7 +50,7 @@ const _extraI18n = <String, Map<String, String>>{
     'rename': '名前を変更', 'delete': '削除', 'never': 'なし',
     'openFail': 'リンクを開けませんでした。コピーしました',
     'copied': 'リンクをコピーしました', 'previewAdd': 'ライブラリに追加',
-    'developer': 'サークル', 'tags': 'タグ', 'description': 'あらすじ',
+    'developer': 'サークル', 'voiceActor': '声優', 'trial': '試聴', 'tags': 'タグ', 'description': 'あらすじ',
     'originalTitle': '原題', 'source': '出典', 'retry': '再試行',
   },
   'en': {
@@ -58,7 +58,7 @@ const _extraI18n = <String, Map<String, String>>{
     'rename': 'Rename', 'delete': 'Delete', 'never': 'Never',
     'openFail': 'Could not open link — copied instead',
     'copied': 'Link copied', 'previewAdd': 'Add to my library',
-    'developer': 'Circle', 'tags': 'Tags', 'description': 'Synopsis',
+    'developer': 'Circle', 'voiceActor': 'Voice actor', 'trial': 'Listen', 'tags': 'Tags', 'description': 'Synopsis',
     'originalTitle': 'Original title', 'source': 'Source', 'retry': 'Retry',
   },
 };
@@ -508,6 +508,7 @@ class _AsmrAppState extends State<AsmrApp> {
       brightness: dark ? Brightness.dark : Brightness.light,
       scaffoldBackgroundColor: p.bg,
       fontFamily: 'NotoSansSC',
+      fontFamilyFallback: const ['Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans JP', 'sans-serif'],
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       colorScheme: ColorScheme.fromSeed(
@@ -1852,7 +1853,7 @@ class _DetailPageState extends State<DetailPage> {
                         const SizedBox(height: 10),
                         if (asStr(r['developer']).isNotEmpty)
                           Row(children: [
-                            Text('社团  ',
+                            Text('${store.t('developer')}  ',
                                 style: TextStyle(fontSize: 12.5, color: p.faint)),
                             Flexible(
                               child: GestureDetector(
@@ -1868,7 +1869,7 @@ class _DetailPageState extends State<DetailPage> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('声优  ',
+                            Text('${store.t('voiceActor')}  ',
                                 style: TextStyle(fontSize: 12.5, color: p.faint)),
                             Expanded(
                               child: asStrList(r['voiceActors']).isEmpty
@@ -1945,7 +1946,7 @@ class _DetailPageState extends State<DetailPage> {
                     children: [
                       Icon(Icons.headphones_outlined, size: 18, color: _pink),
                       const SizedBox(width: 8),
-                      Text('试听',
+                      Text(store.t('trial'),
                           style: TextStyle(fontSize: 14.5, color: p.ink)),
                     ],
                   ),

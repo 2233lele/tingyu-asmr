@@ -37,6 +37,14 @@ void main() {
     expect(asStrList(p['tags']), ['耳かき', 'ASMR']);
     expect(asStr(p['description']), contains('あらすじ'));
   });
+  test('parseCvNames cast section RJ393720 game VA', () {
+    expect(
+        parseCvNames('◆原画 K子 ◆キャスト ちえ:小波すず, ナビ娘:古都ことり ◆企画 ちゃた'),
+        ['小波すず', '古都ことり']);
+    final p = parseDlsitePage(
+        '<table><tr><th>キャスト</th><td>ちえ:小波すず、ナビ娘:古都ことり</td></tr></table>');
+    expect(asStrList(p['voiceActors']), ['小波すず', '古都ことり']);
+  });
   test('BL blocked, otokonoko kept', () {
     expect(isBlockedWork({'tags': ['Yaoi']}), true);
     expect(isBlockedWork({'tags': ['男の娘']}), false);

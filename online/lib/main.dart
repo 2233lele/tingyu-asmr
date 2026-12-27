@@ -33,47 +33,47 @@ class Pal {
 
 const _extraI18n = <String, Map<String, String>>{
   'zh-CN': {
-    'autoSync': '自动同步', 'autoSyncDesc': '改动后自动上传，打开自动拉取',
+    'autoSync': '自动同步', 'autoSyncDesc': '改动后自动上传，打开时自动获取',
     'changePw': '改密码', 'oldPw': '旧密码', 'newPw': '新密码（至少 12 位）',
     'confirmPw': '确认新密码', 'pwChanged': '密码已修改', 'pwMismatch': '两次新密码不一致',
     'pwTooShort': '新密码至少 12 位', 'save': '保存', 'cancel': '取消',
     'rename': '改名', 'delete': '删除', 'lastSync': '上次同步', 'never': '从未',
     'syncing': '同步中…', 'openFail': '打不开链接，已复制', 'copied': '链接已复制',
-    'previewAdd': '加入我的库', 'developer': '社团', 'tags': '标签',
+    'previewAdd': '加入我的库', 'developer': '社团', 'voiceActor': '声优', 'trial': '试听', 'tags': '标签',
     'description': '简介', 'originalTitle': '原名', 'source': '来源', 'retry': '重试',
   },
   'zh-TW': {
-    'autoSync': '自動同步', 'autoSyncDesc': '改動後自動上傳，打開自動拉取',
+    'autoSync': '自動同步', 'autoSyncDesc': '變更後自動上傳，開啟時自動取得',
     'changePw': '改密碼', 'oldPw': '舊密碼', 'newPw': '新密碼（至少 12 位）',
     'confirmPw': '確認新密碼', 'pwChanged': '密碼已修改', 'pwMismatch': '兩次新密碼不一致',
     'pwTooShort': '新密碼至少 12 位', 'save': '儲存', 'cancel': '取消',
     'rename': '改名', 'delete': '刪除', 'lastSync': '上次同步', 'never': '從未',
     'syncing': '同步中…', 'openFail': '打不開連結，已複製', 'copied': '連結已複製',
-    'previewAdd': '加入我的庫', 'developer': '社團', 'tags': '標籤',
+    'previewAdd': '加入我的庫', 'developer': '社團', 'voiceActor': '聲優', 'trial': '試聽', 'tags': '標籤',
     'description': '簡介', 'originalTitle': '原名', 'source': '來源', 'retry': '重試',
   },
   'ja': {
     'autoSync': '自動同期', 'autoSyncDesc': '変更は自動でアップロード、起動時に自動取得',
     'changePw': 'パスワード変更', 'oldPw': '現在のパスワード',
-    'newPw': '新しいパスワード（6文字以上）', 'confirmPw': '新しいパスワード（確認）',
+    'newPw': '新しいパスワード（12文字以上）', 'confirmPw': '新しいパスワード（確認）',
     'pwChanged': 'パスワードを変更しました', 'pwMismatch': '新しいパスワードが一致しません',
-    'pwTooShort': '6文字以上にしてください', 'save': '保存', 'cancel': 'キャンセル',
+    'pwTooShort': '12文字以上にしてください', 'save': '保存', 'cancel': 'キャンセル',
     'rename': '名前を変更', 'delete': '削除', 'lastSync': '前回の同期', 'never': 'なし',
     'syncing': '同期中…', 'openFail': 'リンクを開けませんでした。コピーしました',
     'copied': 'リンクをコピーしました', 'previewAdd': 'ライブラリに追加',
-    'developer': 'サークル', 'tags': 'タグ', 'description': 'あらすじ',
+    'developer': 'サークル', 'voiceActor': '声優', 'trial': '試聴', 'tags': 'タグ', 'description': 'あらすじ',
     'originalTitle': '原題', 'source': '出典', 'retry': '再試行',
   },
   'en': {
     'autoSync': 'Auto sync', 'autoSyncDesc': 'Changes upload automatically, pulls on open',
     'changePw': 'Change password', 'oldPw': 'Current password',
-    'newPw': 'New password (6+ chars)', 'confirmPw': 'Confirm new password',
+    'newPw': 'New password (12+ chars)', 'confirmPw': 'Confirm new password',
     'pwChanged': 'Password changed', 'pwMismatch': 'New passwords do not match',
     'pwTooShort': 'Use at least 12 characters', 'save': 'Save', 'cancel': 'Cancel',
     'rename': 'Rename', 'delete': 'Delete', 'lastSync': 'Last sync', 'never': 'Never',
     'syncing': 'Syncing…', 'openFail': 'Could not open link — copied instead',
     'copied': 'Link copied', 'previewAdd': 'Add to my library',
-    'developer': 'Circle', 'tags': 'Tags', 'description': 'Synopsis',
+    'developer': 'Circle', 'voiceActor': 'Voice actor', 'trial': 'Listen', 'tags': 'Tags', 'description': 'Synopsis',
     'originalTitle': 'Original title', 'source': 'Source', 'retry': 'Retry',
   },
 };
@@ -672,6 +672,7 @@ class _AsmrAppState extends State<AsmrApp> {
       brightness: dark ? Brightness.dark : Brightness.light,
       scaffoldBackgroundColor: p.bg,
       fontFamily: 'NotoSansSC',
+      fontFamilyFallback: const ['Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans JP', 'sans-serif'],
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       colorScheme: ColorScheme.fromSeed(
@@ -2016,7 +2017,7 @@ class _DetailPageState extends State<DetailPage> {
                         const SizedBox(height: 10),
                         if (asStr(r['developer']).isNotEmpty)
                           Row(children: [
-                            Text('社团  ',
+                            Text('${store.t('developer')}  ',
                                 style: TextStyle(fontSize: 12.5, color: p.faint)),
                             Flexible(
                               child: GestureDetector(
@@ -2032,7 +2033,7 @@ class _DetailPageState extends State<DetailPage> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('声优  ',
+                            Text('${store.t('voiceActor')}  ',
                                 style: TextStyle(fontSize: 12.5, color: p.faint)),
                             Expanded(
                               child: asStrList(r['voiceActors']).isEmpty
@@ -2109,7 +2110,7 @@ class _DetailPageState extends State<DetailPage> {
                     children: [
                       Icon(Icons.headphones_outlined, size: 18, color: _pink),
                       const SizedBox(width: 8),
-                      Text('试听',
+                      Text(store.t('trial'),
                           style: TextStyle(fontSize: 14.5, color: p.ink)),
                     ],
                   ),
