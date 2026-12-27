@@ -9,6 +9,9 @@ ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板�
 
 Releases 里两个安装包都有，按需下载。
 
+后端代码在 [`server/`](server/) 文件夹：`server/worker.js` 是可直接部署的
+Cloudflare Worker，部署步骤见 [`server/README.md`](server/README.md)。
+
 ## 功能
 
 ### 作品库
