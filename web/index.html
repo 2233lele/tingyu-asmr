@@ -74,11 +74,20 @@ async function api(method,body,path="/api/asmr-data"){
   const r=await fetch(path,{method,headers:{"Content-Type":"application/json","X-Sync-Password":pw},body:body?JSON.stringify(body):undefined});
   if(!r.ok)throw new Error(r.status);return r.json();
 }
+function normTitleW(t){return String(t||"").replace(/^【[^】]*(中文版|字幕版|翻译版)[^】]*】/,"").replace(/[\s\p{P}\p{S}]+/gu,"").toLowerCase()}
+function workKeysW(r){const ks=[];const code=String(r.externalId||(r.externalIds||{}).dlsite||"").toUpperCase();if(/^(RJ|VJ|BJ)\d{6,8}$/.test(code))ks.push("code:"+code);const t=normTitleW(r.titleZh||r.title);if(t.length>=6){if(r.coverUrl)ks.push("tc:"+t+"|"+r.coverUrl);if(r.releaseDate)ks.push("td:"+t+"|"+String(r.releaseDate).slice(0,10))}return ks}
 function mergeData(a,b){
   const byId={};
   for(const r of[...(a.records||[]),...(b.records||[])]){if(!r.id)continue;const p=byId[r.id];byId[r.id]=!p||(r.updatedAt||0)>(p.updatedAt||0)?r:p}
   const tomb={...(a.tombstones||{}),...(b.tombstones||{})};
   for(const[id,ts]of Object.entries(tomb))if(byId[id]&&(byId[id].updatedAt||0)<=ts)delete byId[id];
+  // dedupe same work under different RJ codes (language/translator editions)
+  const seenK={};const rich=r=>(r.voiceActors||[]).length*2+(r.rating||0)+(r.favorite?2:0)+(r.review?2:0)+((r.categories||[]).length);
+  for(const r of Object.values(byId).sort((x,y)=>rich(y)-rich(x)||(x.createdAt||0)-(y.createdAt||0))){
+    const ks=workKeysW(r);const hit=ks.find(k=>seenK[k]);
+    if(hit){const keep=seenK[hit];keep.categories=[...new Set([...(keep.categories||[]),...(r.categories||[])])];if(!keep.rating&&r.rating)keep.rating=r.rating;if(r.favorite)keep.favorite=true;if(!keep.review&&r.review)keep.review=r.review;if(!(keep.voiceActors||[]).length&&(r.voiceActors||[]).length)keep.voiceActors=r.voiceActors;tomb[r.id]=Math.max(tomb[r.id]||0,Date.now());delete byId[r.id];continue}
+    ks.forEach(k=>seenK[k]=r);
+  }
   const cats=[...new Set([...(a.categories||[]),...(b.categories||[])])];
   const newer=(a.updatedAt||0)>(b.updatedAt||0)?a:b;
   return{records:Object.values(byId),categories:cats,settings:newer.settings||{},tombstones:tomb,updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0)};
