@@ -32,6 +32,7 @@ class Pal {
 
 const _extraI18n = <String, Map<String, String>>{
   'zh-CN': {
+    'syncSettings': '同步设置', 'address': '地址', 'syncPw': '密码', 'wrongPw': '密码不对', 'autoSync': '自动同步', 'autoSyncDesc': '改动约 1 秒后上传，打开自动拉取', 'lastSync': '上次同步', 'syncing': '同步中…', 'syncNow': '立即同步', 'syncDone': '同步完成', 'syncFail': '同步失败，检查地址和网络', 'syncSub': '手动填自己的地址和密码，与网页共用同一份数据', 'changePw': '改密码', 'oldPw': '旧密码', 'newPw': '新密码（至少 6 位）', 'confirmPw': '确认新密码', 'pwChanged': '密码已修改', 'pwMismatch': '两次新密码不一致', 'pwTooShort': '新密码至少 6 位',
     'save': '保存', 'cancel': '取消',
     'rename': '改名', 'delete': '删除', 'never': '从未',
     'openFail': '打不开链接，已复制', 'copied': '链接已复制',
@@ -39,6 +40,7 @@ const _extraI18n = <String, Map<String, String>>{
     'description': '简介', 'originalTitle': '原名', 'source': '来源', 'retry': '重试',
   },
   'zh-TW': {
+    'syncSettings': '同步設定', 'address': '地址', 'syncPw': '密碼', 'wrongPw': '密碼不對', 'autoSync': '自動同步', 'autoSyncDesc': '改動約 1 秒後上傳，打開自動拉取', 'lastSync': '上次同步', 'syncing': '同步中…', 'syncNow': '立即同步', 'syncDone': '同步完成', 'syncFail': '同步失敗，檢查地址和網路', 'syncSub': '手動填自己的地址和密碼，與網頁共用同一份資料', 'changePw': '改密碼', 'oldPw': '舊密碼', 'newPw': '新密碼（至少 6 位）', 'confirmPw': '確認新密碼', 'pwChanged': '密碼已修改', 'pwMismatch': '兩次新密碼不一致', 'pwTooShort': '新密碼至少 6 位',
     'save': '儲存', 'cancel': '取消',
     'rename': '改名', 'delete': '刪除', 'never': '從未',
     'openFail': '打不開連結，已複製', 'copied': '連結已複製',
@@ -46,6 +48,7 @@ const _extraI18n = <String, Map<String, String>>{
     'description': '簡介', 'originalTitle': '原名', 'source': '來源', 'retry': '重試',
   },
   'ja': {
+    'syncSettings': '同期設定', 'address': 'アドレス', 'syncPw': 'パスワード', 'wrongPw': 'パスワードが違います', 'autoSync': '自動同期', 'autoSyncDesc': '変更後約1秒でアップロード、起動時に自動取得', 'lastSync': '前回の同期', 'syncing': '同期中…', 'syncNow': '今すぐ同期', 'syncDone': '同期完了', 'syncFail': '同期に失敗しました。アドレスとネットワークを確認してください', 'syncSub': '自分のアドレスとパスワードを手入力し、ウェブと同じデータを共有します', 'changePw': 'パスワード変更', 'oldPw': '現在のパスワード', 'newPw': '新しいパスワード（6文字以上）', 'confirmPw': '新しいパスワード（確認）', 'pwChanged': 'パスワードを変更しました', 'pwMismatch': '新しいパスワードが一致しません', 'pwTooShort': '6文字以上にしてください',
     'save': '保存', 'cancel': 'キャンセル',
     'rename': '名前を変更', 'delete': '削除', 'never': 'なし',
     'openFail': 'リンクを開けませんでした。コピーしました',
@@ -54,6 +57,7 @@ const _extraI18n = <String, Map<String, String>>{
     'originalTitle': '原題', 'source': '出典', 'retry': '再試行',
   },
   'en': {
+    'syncSettings': 'Sync settings', 'address': 'Address', 'syncPw': 'Password', 'wrongPw': 'Wrong password', 'autoSync': 'Auto sync', 'autoSyncDesc': 'Uploads ~1s after changes, pulls on open', 'lastSync': 'Last sync', 'syncing': 'Syncing…', 'syncNow': 'Sync now', 'syncDone': 'Sync complete', 'syncFail': 'Sync failed — check the address and network', 'syncSub': 'Enter your own address and password to share data with the web version', 'changePw': 'Change password', 'oldPw': 'Current password', 'newPw': 'New password (6+ chars)', 'confirmPw': 'Confirm new password', 'pwChanged': 'Password changed', 'pwMismatch': 'New passwords do not match', 'pwTooShort': 'Use at least 6 characters',
     'save': 'Save', 'cancel': 'Cancel',
     'rename': 'Rename', 'delete': 'Delete', 'never': 'Never',
     'openFail': 'Could not open link — copied instead',
@@ -63,11 +67,28 @@ const _extraI18n = <String, Map<String, String>>{
   },
 };
 
-class Store extends ChangeNotifier {
+String normalizeAddress(String v) {
+  var u = v.trim().replaceAll(RegExp(r'/+$'), '');
+  if (u.isEmpty) return u;
+  if (u.startsWith('//')) u = 'https:$u';
+  else if (!u.contains('://')) u = 'https://$u';
+  return u;
+}
+
+class Store extends ChangeNotifier with WidgetsBindingObserver {
   Json data = emptyData();
   String langPref = 'system';
+  String address = '';
+  String password = '';
   bool loaded = false;
+  bool syncing = false;
+  String lastSyncText = '';
   Directory? _dir;
+  Timer? _pushTimer;
+  Timer? _pollTimer;
+  Timer? _retryTimer;
+  bool _foreground = true;
+  int _lastRemoteUpdatedAt = -1;
   Map<String, dynamic> transCache = {};
   final Set<String> _transInFlight = {};
   final Set<String> _labelQueue = {};
@@ -79,6 +100,8 @@ class Store extends ChangeNotifier {
   List<Json> get records => recordsOf(data);
   List<String> get categories => asStrList(data['categories']);
   bool get nsfwOn => asBool(settings['nsfw']);
+  bool get autoSync => settings['autoSync'] == null || asBool(settings['autoSync']);
+  bool get syncReady => address.isNotEmpty && password.isNotEmpty;
 
   String get lang {
     if (langPref != 'system') return langPref;
@@ -132,7 +155,11 @@ class Store extends ChangeNotifier {
       final pf = await _file('asmr_prefs.json');
       if (pf != null && await pf.exists()) {
         final j = asJson(jsonDecode(await pf.readAsString()));
+        final saved = asStr(j['address']).isNotEmpty ? asStr(j['address']) : asStr(j['server']);
+        if (saved.isNotEmpty) address = normalizeAddress(saved);
+        password = asStr(j['password']);
         langPref = asStr(j['lang']).isNotEmpty ? asStr(j['lang']) : 'system';
+        lastSyncText = asStr(j['lastSync']);
       }
       final df = await _file('asmr_data.json');
       if (df != null && await df.exists()) {
@@ -160,15 +187,25 @@ class Store extends ChangeNotifier {
     if (purged) { unawaited(saveLocal()); unawaited(_saveTrans()); }
     data['settings'] = normalizeSettings(data['settings']);
     loaded = true;
+    WidgetsBinding.instance.addObserver(this);
     notifyListeners();
+    _startPoll();
     unawaited(ensureOfficialNames());
+    if (autoSync && syncReady) unawaited(syncNow(silent: true));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && autoSync && syncReady) unawaited(_pull());
   }
 
   Future<void> _savePrefs() async {
     try {
       final pf = await _file('asmr_prefs.json');
       await pf?.writeAsString(jsonEncode({
-        'lang': langPref,
+        'address': address, 'server': address, 'password': password,
+        'lang': langPref, 'lastSync': lastSyncText,
       }));
     } catch (_) {}
   }
@@ -191,6 +228,101 @@ class Store extends ChangeNotifier {
     data['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     data['settings'] = normalizeSettings(data['settings']);
     unawaited(saveLocal());
+    notifyListeners();
+    if (autoSync && syncReady) {
+      _pushTimer?.cancel();
+      _pushTimer =
+          Timer(const Duration(seconds: 1), () => unawaited(syncNow(silent: true)));
+    }
+  }
+
+  void _startPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_foreground && autoSync && syncReady && !syncing) {
+        unawaited(_pull());
+      }
+    });
+  }
+
+  String get _base => normalizeAddress(address);
+  Map<String, String> get _authHeaders => {'X-GalLog-Password': password};
+
+  Future<void> _pull() async {
+    final (status, body) = await httpRaw('GET', '$_base/api/asmr-data', headers: _authHeaders);
+    if (status != 200) return;
+    try {
+      final remote = asJson(jsonDecode(body));
+      final remoteAt = asInt(remote['updatedAt']);
+      if (remoteAt == _lastRemoteUpdatedAt) return;
+      _lastRemoteUpdatedAt = remoteAt;
+      final before = jsonEncode(serializeData(data, langPref));
+      data = mergeData(data, remote);
+      if (before != jsonEncode(serializeData(data, langPref))) {
+        await saveLocal();
+        notifyListeners();
+        unawaited(ensureOfficialNames());
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> syncNow({bool silent = false}) async {
+    if (!syncReady) return 'wrongPw';
+    if (syncing) return null;
+    syncing = true;
+    notifyListeners();
+    try {
+      final (status, body) = await httpRaw('GET', '$_base/api/asmr-data', headers: _authHeaders);
+      if (status == 401) return 'wrongPw';
+      if (status != 200) throw Exception('http $status');
+      data = mergeData(data, asJson(jsonDecode(body)));
+      data['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+      final (putStatus, _) = await httpRaw('PUT', '$_base/api/asmr-data',
+          body: jsonEncode(serializeData(data, langPref)), headers: _authHeaders);
+      if (putStatus == 401) return 'wrongPw';
+      if (putStatus != 200) throw Exception('http $putStatus');
+      _lastRemoteUpdatedAt = asInt(data['updatedAt']);
+      final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      lastSyncText =
+          '${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}:${two(now.minute)}';
+      await saveLocal();
+      await _savePrefs();
+      unawaited(refreshStaleDlsite());
+      _retryTimer?.cancel();
+      return null;
+    } catch (_) {
+      if (autoSync && syncReady) {
+        _retryTimer?.cancel();
+        _retryTimer =
+            Timer(const Duration(seconds: 30), () => unawaited(syncNow(silent: true)));
+      }
+      return 'syncFail';
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> changePassword(String current, String next) async {
+    final (status, _) = await httpRaw('POST', '$_base/api/password',
+        body: jsonEncode({'currentPassword': current, 'newPassword': next}),
+        headers: {'X-GalLog-Password': current});
+    if (status == 200) {
+      password = next;
+      await _savePrefs();
+      notifyListeners();
+      return null;
+    }
+    if (status == 401) return 'wrongPw';
+    if (status == 400) return 'pwTooShort';
+    return 'syncFail';
+  }
+
+  void setAddressPassword(String addr, String pw) {
+    if (addr.trim().isNotEmpty) address = normalizeAddress(addr);
+    password = pw;
+    unawaited(_savePrefs());
     notifyListeners();
   }
 
@@ -2857,6 +2989,18 @@ class ManagePage extends StatefulWidget {
 }
 
 class _ManagePageState extends State<ManagePage> {
+  final List<int> _verTaps = [];
+
+  void _versionTap() {
+    // 10 taps within 3s, zero feedback.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _verTaps.removeWhere((x) => now - x > 3000);
+    _verTaps.add(now);
+    if (_verTaps.length >= 10) {
+      _verTaps.clear();
+      pushPage(context, const SyncPage());
+    }
+  }
 
   Future<void> _toggleNsfw(bool v) async {
     final s = store.settings;
@@ -3081,11 +3225,15 @@ class _ManagePageState extends State<ManagePage> {
                   style: TextStyle(fontSize: 12, color: p.faint)),
             ),
             const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: Text(store.t('versionLabel'),
-                    style: TextStyle(fontSize: 12, color: p.faint)),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _versionTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: Text(store.t('versionLabel'),
+                      style: TextStyle(fontSize: 12, color: p.faint)),
+                ),
               ),
             ),
           ],
@@ -3238,3 +3386,188 @@ class LanguagePage extends StatelessWidget {
   }
 }
 
+// ---------- sync settings page ----------
+
+class SyncPage extends StatefulWidget {
+  const SyncPage({super.key});
+  @override
+  State<SyncPage> createState() => _SyncPageState();
+}
+
+class _SyncPageState extends State<SyncPage> {
+  late final _addrCtl = TextEditingController(text: store.address);
+  late final _pwCtl = TextEditingController(text: store.password);
+  final _oldCtl = TextEditingController();
+  final _newCtl = TextEditingController();
+  final _confirmCtl = TextEditingController();
+
+  InputDecoration _deco(Pal p, String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(color: p.faint, fontSize: 14),
+        filled: true,
+        fillColor: p.card,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: p.line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: p.line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: p.faint),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final p = store.pal(context);
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: Text(store.t('syncSettings'),
+                style: TextStyle(fontSize: 17, color: p.ink)),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 60),
+            children: [
+              Text(store.t('syncSub'),
+                  style: TextStyle(fontSize: 12.5, color: p.faint)),
+              SectionLabel(store.t('address')),
+              TextField(
+                controller: _addrCtl,
+                decoration: _deco(p, 'example.com'),
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+              ),
+              SectionLabel(store.t('syncPw')),
+              TextField(
+                controller: _pwCtl,
+                decoration: _deco(p, store.t('syncPw')),
+                obscureText: true,
+                autocorrect: false,
+              ),
+              const SizedBox(height: 18),
+              CardBox(children: [
+                SettingRow(
+                  title: store.t('autoSync'),
+                  desc: store.t('autoSyncDesc'),
+                  trailing: GreenSwitch(
+                    value: store.autoSync,
+                    onChanged: (v) {
+                      final s = store.settings;
+                      s['autoSync'] = v;
+                      store.data['settings'] = s;
+                      store.changed();
+                    },
+                  ),
+                ),
+                SettingRow(
+                  title: store.t('lastSync'),
+                  desc: store.lastSyncText.isEmpty
+                      ? store.t('never')
+                      : store.lastSyncText,
+                  trailing: GestureDetector(
+                    onTap: store.syncing
+                        ? null
+                        : () async {
+                            store.setAddressPassword(
+                                _addrCtl.text, _pwCtl.text);
+                            final err = await store.syncNow();
+                            if (!context.mounted) return;
+                            toast(
+                                context,
+                                err == null
+                                    ? store.t('syncDone')
+                                    : store.t(err));
+                          },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(
+                          color: p.ink,
+                          borderRadius: BorderRadius.circular(99)),
+                      child: Text(
+                        store.syncing
+                            ? store.t('syncing')
+                            : store.t('syncNow'),
+                        style: TextStyle(fontSize: 13, color: p.bg),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+              SectionLabel(store.t('changePw')),
+              TextField(
+                controller: _oldCtl,
+                decoration: _deco(p, store.t('oldPw')),
+                obscureText: true,
+                autocorrect: false,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _newCtl,
+                decoration: _deco(p, store.t('newPw')),
+                obscureText: true,
+                autocorrect: false,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _confirmCtl,
+                decoration: _deco(p, store.t('confirmPw')),
+                obscureText: true,
+                autocorrect: false,
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: () async {
+                  if (_newCtl.text.length < 6) {
+                    toast(context, store.t('pwTooShort'));
+                    return;
+                  }
+                  if (_newCtl.text != _confirmCtl.text) {
+                    toast(context, store.t('pwMismatch'));
+                    return;
+                  }
+                  store.setAddressPassword(_addrCtl.text, store.password);
+                  final err =
+                      await store.changePassword(_oldCtl.text, _newCtl.text);
+                  if (!context.mounted) return;
+                  if (err == null) {
+                    _pwCtl.text = _newCtl.text;
+                    _oldCtl.clear();
+                    _newCtl.clear();
+                    _confirmCtl.clear();
+                    toast(context, store.t('pwChanged'));
+                  } else {
+                    toast(context, store.t(err));
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: p.card,
+                    border: Border.all(color: p.line),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Center(
+                    child: Text(store.t('changePw'),
+                        style: TextStyle(fontSize: 14.5, color: p.ink)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

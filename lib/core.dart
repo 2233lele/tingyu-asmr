@@ -1429,6 +1429,24 @@ Future<dynamic> httpPostJson(String url, dynamic payload,
   }
 }
 
+/// Raw request returning (status, body).
+Future<(int, String)> httpRaw(String method, String url,
+    {String? body, Map<String, String>? headers}) async {
+  try {
+    final req = await _http.openUrl(method, Uri.parse(url));
+    headers?.forEach(req.headers.set);
+    if (body != null) {
+      req.headers.contentType = ContentType.json;
+      req.write(body);
+    }
+    final res = await req.close().timeout(const Duration(seconds: 15));
+    final text = await res.transform(utf8.decoder).join();
+    return (res.statusCode, text);
+  } catch (_) {
+    return (0, '');
+  }
+}
+
 /// Fallback: records with no source id — search VNDB by original title,
 /// exact alttitle/title match only.
 Future<Map<String, (String, int)>> fetchOfficialZhByTitle(List<String> titles) async {
