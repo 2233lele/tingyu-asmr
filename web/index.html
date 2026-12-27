@@ -69,7 +69,7 @@ const nsfwOn=()=>!!settings().nsfw;
 function applyTheme(){document.body.classList.toggle("dark",settings().theme==="dark"||(settings().theme==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches))}
 function saveLocal(){localStorage.setItem("asmr_data",JSON.stringify(data))}
 let pushTimer=null;
-function changed(){data.updatedAt=Date.now();saveLocal();render();clearTimeout(pushTimer);pushTimer=setTimeout(()=>syncNow(true),1000)}
+function changed(){data.updatedAt=Date.now();saveLocal();render();clearTimeout(pushTimer);pushTimer=setTimeout(()=>syncNow(true),8000)}
 async function api(method,body,path="/api/asmr-data"){
   const r=await fetch(path,{method,headers:{"Content-Type":"application/json","X-Sync-Password":pw},body:body?JSON.stringify(body):undefined});
   if(!r.ok)throw new Error(r.status);return r.json();
@@ -83,12 +83,23 @@ function mergeData(a,b){
   const newer=(a.updatedAt||0)>(b.updatedAt||0)?a:b;
   return{records:Object.values(byId),categories:cats,settings:newer.settings||{},tombstones:tomb,updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0)};
 }
+// Content hash for sync: canonical JSON (sorted keys/records/categories,
+// top-level updatedAt ignored) + FNV-1a. PUT only when this differs from
+// the server copy — unconditional PUTs burned the KV free write quota.
+function canonVal(v){if(Array.isArray(v))return v.map(canonVal);if(v&&typeof v==="object"){const o={};for(const k of Object.keys(v).sort()){if((k==="externalIds"||k==="sourceIds"||k==="tagIds")&&v[k]&&typeof v[k]==="object"&&!Object.keys(v[k]).length)continue;o[k]=canonVal(v[k])}return o}return v}
+function syncHash(d){const recs=[...(d.records||[])].sort((x,y)=>String(x.id).localeCompare(String(y.id)));const s=JSON.stringify(canonVal({records:recs,categories:[...(d.categories||[])].sort(),settings:d.settings||{},tombstones:d.tombstones||{}}));let h1=0x811c9dc5,h2=0x811c9dc5^0x01000193;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,0x01000193)>>>0;h2=Math.imul(h2^(c+0x9e),0x85ebca6b)>>>0}return h1.toString(16)+"-"+h2.toString(16)}
+let syncing=false;
 async function syncNow(silent){
-  if(!pw)return;
-  try{const remote=await api("GET");data=mergeData(data,remote);saveLocal();await api("PUT",data);render();refreshStaleDlsite()}
+  if(!pw||syncing)return;
+  syncing=true;
+  try{const remote=await api("GET");data=mergeData(data,remote);saveLocal();
+    if(syncHash(data)!==syncHash(remote)){data.updatedAt=Date.now();saveLocal();await api("PUT",data)}
+    render();refreshStaleDlsite()}
   catch(e){if(!silent)alert("同步失败")}
+  finally{syncing=false}
 }
-setInterval(()=>{if(pw&&document.visibilityState==="visible")syncNow(true)},5000);
+setInterval(()=>{if(pw&&document.visibilityState==="visible")syncNow(true)},60000);
+document.addEventListener("visibilitychange",()=>{if(pw&&document.visibilityState==="visible")syncNow(true)});
 function titleOf(r){return (r.titleZhRank>=1&&r.titleZhRank<=3&&r.titleZh)?r.titleZh:(r.title||"")}
 function libFor(w){return data.records.find(r=>r.externalId&&w.externalId&&r.externalId===w.externalId)}
 function card(w,lib){

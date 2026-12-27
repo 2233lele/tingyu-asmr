@@ -107,6 +107,53 @@ Json serializeData(Json data, String langPref) {
   return {...data, 'settings': settings};
 }
 
+/// Canonical form for sync change detection: serialized shape, top-level
+/// updatedAt dropped, records sorted by id, categories sorted, map keys
+/// sorted recursively. Two packs with the same content canonicalize equal
+/// regardless of key/record order or who wrote them last.
+dynamic _canonValue(dynamic v) {
+  if (v is Map) {
+    final keys = v.keys.map((k) => k.toString()).toList()..sort();
+    return {for (final k in keys) k: _canonValue(v[k])};
+  }
+  if (v is List) return v.map(_canonValue).toList();
+  return v;
+}
+
+String canonicalSyncJson(Json data, String langPref) {
+  final pack = serializeData(data, langPref);
+  final records = recordsOf(pack).map((r) {
+    // mergeData fills these with empty maps; a pack written by the web
+    // version may not have them. Empty means absent — don't let that
+    // alone trigger a write.
+    final c = {...r};
+    for (final k in ['externalIds', 'sourceIds', 'tagIds']) {
+      if (c[k] is Map && (c[k] as Map).isEmpty) c.remove(k);
+    }
+    return c;
+  }).toList()
+    ..sort((a, b) => asStr(a['id']).compareTo(asStr(b['id'])));
+  final cats = asStrList(pack['categories'])..sort();
+  return jsonEncode(_canonValue({
+    'records': records,
+    'categories': cats,
+    'settings': pack['settings'],
+    'tombstones': asJson(pack['tombstones']),
+  }));
+}
+
+/// FNV-1a (two 32-bit lanes) over the canonical JSON. Only used to decide
+/// whether a sync PUT is needed at all, so a fast non-crypto hash is fine.
+String syncContentHash(Json data, String langPref) {
+  final bytes = utf8.encode(canonicalSyncJson(data, langPref));
+  var h1 = 0x811c9dc5, h2 = 0x01000193 ^ 0x811c9dc5;
+  for (final b in bytes) {
+    h1 = ((h1 ^ b) * 0x01000193) & 0xffffffff;
+    h2 = ((h2 ^ (b + 0x9e)) * 0x85ebca6b) & 0xffffffff;
+  }
+  return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
+}
+
 Json emptyData() => {
       'records': <dynamic>[],
       'categories': <dynamic>[],
@@ -1436,14 +1483,21 @@ Future<dynamic> httpPostJson(String url, dynamic payload,
 Future<(int, String)> httpRaw(String method, String url,
     {String? body, Map<String, String>? headers}) async {
   try {
-    final req = await _http.openUrl(method, Uri.parse(url));
+    final req = await _http
+        .openUrl(method, Uri.parse(url))
+        .timeout(const Duration(seconds: 20));
     headers?.forEach(req.headers.set);
     if (body != null) {
+      final bytes = utf8.encode(body);
       req.headers.contentType = ContentType.json;
-      req.write(body);
+      req.contentLength = bytes.length;
+      req.add(bytes);
     }
-    final res = await req.close().timeout(const Duration(seconds: 15));
-    final text = await res.transform(utf8.decoder).join();
+    final res = await req.close().timeout(const Duration(seconds: 30));
+    final text = await res
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 30));
     return (res.statusCode, text);
   } catch (_) {
     return (0, '');

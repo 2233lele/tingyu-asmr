@@ -16,17 +16,18 @@ ASMR 音声作品记录 App，带云同步。暖白界面，封面为中心，�
 
 ## 自建服务器
 
-线上版需要一个自己的后端，推荐 Cloudflare Pages + KV（免费额度够个人用）：
+线上版需要一个自己的后端，推荐 Cloudflare Worker + D1 数据库（免费额度够个人用）。
+现成后端代码和详细教程在 [`../server/`](../server/)，照着部署即可，要点：
 
-1. 注册 Cloudflare，创建一个 KV 命名空间（如 `tingyu-data`）
-2. 创建 Pages 项目，把 KV 绑定到项目（绑定名自定，如 `DATA`）
-3. 写一个 Pages Function / Worker，提供接口：
-   - `GET /api/asmr-data`：校验密码头，返回 KV 里的数据 JSON
-   - `PUT /api/asmr-data`：校验密码头，把请求体 JSON 存入 KV
-   - `POST /api/password`：校验旧密码，更新密码哈希
-4. 密码只存 SHA-256 哈希在 KV，不要明文；接口无密码或错密码返回 401
-5. 部署后得到地址（如 `your-project.pages.dev`，不用自有域名）
-6. App 管理页点「云同步」，填地址（只填域名即可）和密码，点立即同步
+1. 注册 Cloudflare，创建一个 D1 数据库（如 `tingyu-data`），表不用自己建，后端自动建
+   （不要用 KV：免费版每天只能写 1000 次，同步频繁会写满报错；D1 每天 10 万行写入）
+2. 部署 `../server/worker.js`，把 D1 绑定到 Worker（变量名 `DB`），
+   设置机密 `SYNC_PASSWORD` 为同步密码（至少 12 位）
+3. 接口：`GET/PUT /api/asmr-data`、`POST /api/password`，校验密码头，
+   错密码返回 401；密码只存 PBKDF2 加盐哈希，不要明文
+4. 部署后得到地址（如 `your-worker.workers.dev`，不用自有域名）
+5. App 管理页点「云同步」，填地址（只填域名即可）和密码，点立即同步
+6. 同步只在数据有变化时才上传（内容哈希比对），不会频繁写数据库
 
 数据合并规则：记录按 id、更新时间新者胜，删除用墓碑同步，分类取并集。
 

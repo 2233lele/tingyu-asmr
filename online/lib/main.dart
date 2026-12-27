@@ -33,7 +33,7 @@ class Pal {
 
 const _extraI18n = <String, Map<String, String>>{
   'zh-CN': {
-    'autoSync': '自动同步', 'autoSyncDesc': '改动约 1 秒后上传，打开自动拉取',
+    'autoSync': '自动同步', 'autoSyncDesc': '改动后自动上传，打开自动拉取',
     'changePw': '改密码', 'oldPw': '旧密码', 'newPw': '新密码（至少 12 位）',
     'confirmPw': '确认新密码', 'pwChanged': '密码已修改', 'pwMismatch': '两次新密码不一致',
     'pwTooShort': '新密码至少 12 位', 'save': '保存', 'cancel': '取消',
@@ -43,7 +43,7 @@ const _extraI18n = <String, Map<String, String>>{
     'description': '简介', 'originalTitle': '原名', 'source': '来源', 'retry': '重试',
   },
   'zh-TW': {
-    'autoSync': '自動同步', 'autoSyncDesc': '改動約 1 秒後上傳，打開自動拉取',
+    'autoSync': '自動同步', 'autoSyncDesc': '改動後自動上傳，打開自動拉取',
     'changePw': '改密碼', 'oldPw': '舊密碼', 'newPw': '新密碼（至少 12 位）',
     'confirmPw': '確認新密碼', 'pwChanged': '密碼已修改', 'pwMismatch': '兩次新密碼不一致',
     'pwTooShort': '新密碼至少 12 位', 'save': '儲存', 'cancel': '取消',
@@ -53,7 +53,7 @@ const _extraI18n = <String, Map<String, String>>{
     'description': '簡介', 'originalTitle': '原名', 'source': '來源', 'retry': '重試',
   },
   'ja': {
-    'autoSync': '自動同期', 'autoSyncDesc': '変更後約1秒でアップロード、起動時に自動取得',
+    'autoSync': '自動同期', 'autoSyncDesc': '変更は自動でアップロード、起動時に自動取得',
     'changePw': 'パスワード変更', 'oldPw': '現在のパスワード',
     'newPw': '新しいパスワード（6文字以上）', 'confirmPw': '新しいパスワード（確認）',
     'pwChanged': 'パスワードを変更しました', 'pwMismatch': '新しいパスワードが一致しません',
@@ -65,7 +65,7 @@ const _extraI18n = <String, Map<String, String>>{
     'originalTitle': '原題', 'source': '出典', 'retry': '再試行',
   },
   'en': {
-    'autoSync': 'Auto sync', 'autoSyncDesc': 'Uploads ~1s after changes, pulls on open',
+    'autoSync': 'Auto sync', 'autoSyncDesc': 'Changes upload automatically, pulls on open',
     'changePw': 'Change password', 'oldPw': 'Current password',
     'newPw': 'New password (6+ chars)', 'confirmPw': 'Confirm new password',
     'pwChanged': 'Password changed', 'pwMismatch': 'New passwords do not match',
@@ -246,13 +246,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (autoSync && password.isNotEmpty) {
       _pushTimer?.cancel();
       _pushTimer =
-          Timer(const Duration(seconds: 1), () => unawaited(syncNow(silent: true)));
+          Timer(const Duration(seconds: 8), () => unawaited(syncNow(silent: true)));
     }
   }
 
   void _startPoll() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (_foreground && autoSync && password.isNotEmpty && !syncing) {
         unawaited(_pull());
       }
@@ -294,12 +294,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final (status, body) = await httpRaw('GET', '$_base/api/asmr-data', headers: _authHeaders);
       if (status == 401) return 'wrongPw';
       if (status != 200) { lastSyncError = 'HTTP $status'; throw Exception('http $status'); }
-      data = mergeData(data, asJson(jsonDecode(body)));
-      data['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
-      final (putStatus, _) = await httpRaw('PUT', '$_base/api/asmr-data',
-          body: jsonEncode(serializeData(data, langPref)), headers: _authHeaders);
-      if (putStatus == 401) return 'wrongPw';
-      if (putStatus != 200) { lastSyncError = 'HTTP $putStatus'; throw Exception('http $putStatus'); }
+      final remote = asJson(jsonDecode(body));
+      data = mergeData(data, remote);
+      // Only write when content actually changed vs the server copy;
+      // an unconditional PUT per sync burned the KV free write quota.
+      if (syncContentHash(data, langPref) != syncContentHash(remote, langPref)) {
+        data['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+        final (putStatus, _) = await httpRaw('PUT', '$_base/api/asmr-data',
+            body: jsonEncode(serializeData(data, langPref)), headers: _authHeaders);
+        if (putStatus == 401) return 'wrongPw';
+        if (putStatus != 200) { lastSyncError = 'HTTP $putStatus'; throw Exception('http $putStatus'); }
+      }
       _lastRemoteUpdatedAt = asInt(data['updatedAt']);
       final now = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
@@ -316,7 +321,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (autoSync) {
         _retryTimer?.cancel();
         _retryTimer =
-            Timer(const Duration(seconds: 30), () => unawaited(syncNow(silent: true)));
+            Timer(const Duration(seconds: 180), () => unawaited(syncNow(silent: true)));
       }
       return 'syncFail';
     } finally {

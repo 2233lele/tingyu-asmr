@@ -56,7 +56,7 @@ void main() {
     final a = emptyData();
     a['records'] = [
       {'id': 'r1', 'title': 'A', 'status': '想听', 'tags': ['x'], 'updatedAt': 100},
-      {'id': 'r2', 'title': 'B', 'tags': [], 'updatedAt': 100},
+      {'id': 'r2', 'title': 'B', 'tags': [], 'tagsMeta': [], 'tagIds': {}, 'updatedAt': 100},
     ];
     a['categories'] = ['猫娘'];
     a['updatedAt'] = 100;
@@ -150,5 +150,28 @@ void main() {
     expect(asStr(parseDlsiteProductJson([{'workno':'RJ1','description':'説明文'}])['description']), '説明文');
     expect(asStr(parseDlsiteProductJson([{'workno':'RJ1','introductions':['一行','二行']}])['description']), contains('二行'));
     expect(asStr(parseDlsitePage('<meta property="og:description" content="あらすじOG">')['description']), 'あらすじOG');
+  });
+
+  test('syncContentHash ignores updatedAt/order, catches real changes', () {
+    final a = emptyData();
+    a['records'] = [
+      {'id': 'r2', 'title': 'B', 'tags': [], 'tagsMeta': [], 'tagIds': {}, 'updatedAt': 100},
+      {'id': 'r1', 'title': 'A', 'tags': ['x'], 'tagsMeta': [{'id': '', 'name': 'x', 'category': ''}], 'tagIds': {}, 'updatedAt': 100},
+    ];
+    a['categories'] = ['巫女', '猫娘'];
+    a['updatedAt'] = 100;
+    final b = emptyData();
+    b['records'] = [
+      {'updatedAt': 100, 'tags': ['x'], 'tagsMeta': [{'name': 'x', 'category': '', 'id': ''}], 'tagIds': {}, 'title': 'A', 'id': 'r1'},
+      {'id': 'r2', 'title': 'B', 'tags': [], 'tagsMeta': [], 'tagIds': {}, 'updatedAt': 100},
+    ];
+    b['categories'] = ['猫娘', '巫女'];
+    b['updatedAt'] = 999999; // newer pack, same content -> no PUT needed
+    expect(syncContentHash(a, 'zh-CN'), syncContentHash(b, 'zh-CN'));
+    // merged-with-remote equals remote when nothing local is new
+    final m = mergeData(a, b);
+    expect(syncContentHash(m, 'zh-CN'), syncContentHash(b, 'zh-CN'));
+    b['records'][0]['title'] = 'A2';
+    expect(syncContentHash(a, 'zh-CN') == syncContentHash(b, 'zh-CN'), false);
   });
 }

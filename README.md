@@ -17,7 +17,7 @@ ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板�
 另有：
 - [`web/`](web/)：网页版（纯 ASMR），部署到 Cloudflare Pages 后浏览器打开，
   与线上版 App 共用同一份同步数据。
-- [`server/`](server/)：自建服务器后端代码（Cloudflare Worker + KV）。
+- [`server/`](server/)：自建服务器后端代码（Cloudflare Worker + D1 数据库）。
 
 ## 功能
 
@@ -33,13 +33,13 @@ ASMR 音声作品记录 App。暖白界面，封面为中心，手机与平板�
 线上版需要一个自己的服务器（后端），免费额度够个人用，不用自有域名：
 
 1. 按 [`server/README.md`](server/README.md) 部署后端：
-   Cloudflare 建 KV → 部署 `server/worker.js` → 绑定 KV（变量名 `DATA`）
+   Cloudflare 建 D1 数据库 → 部署 `server/worker.js` → 绑定 D1（变量名 `DB`）
    → 设置机密 `SYNC_PASSWORD` 为你的同步密码（至少 12 位，建议 16 位以上随机）。
 2. 部署后得到地址，如 `your-worker.your-name.workers.dev`。
 3. 打开线上版 App → 管理页「云同步」→ 填地址（只填域名即可，自动补 https）
    和密码 → 点立即同步。之后自动同步，也可在 App 里改密码。
 4. 网页版（可选）：把 [`web/`](web/) 部署到 Cloudflare Pages，
-   同样绑定 KV（变量名 `DATA`）并设置 `SYNC_PASSWORD`，
+   同样绑定 D1（变量名 `DB`，与后端同一个数据库）并设置 `SYNC_PASSWORD`，
    浏览器打开 Pages 地址，输入密码即可，与 App 数据互通。
 
 注意：不要公开你的服务器地址和密码，谁拿到密码谁就能读写你的库。

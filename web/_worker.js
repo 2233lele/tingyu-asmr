@@ -1,7 +1,8 @@
 // 听羽网页版后端（Pages 高级模式 _worker.js）：静态页 + 同步接口 + DLsite 搜索代理。
 // 个人数据同步专用。无预填地址、无默认密码。
 // 安全：PBKDF2 加盐哈希、恒定时间比较、失败限流锁定、新密码至少 12 位。
-// 部署：KV 绑定名 DATA，Secret SYNC_PASSWORD=<redacted>
+// 部署：D1 绑定名 DB（推荐），Secret SYNC_PASSWORD=<初始密码>。
+//       也兼容旧 KV 绑定 DATA（旧数据会自动搬进 D1）。
 
 const MIN_PASSWORD = 12;          // 新密码最少 12 位（建议 16 位以上随机）
 const MAX_PASSWORD = 128;
@@ -81,6 +82,49 @@ function json(obj, status = 200, extra = {}) {
   });
 }
 
+// 存储：优先 D1（env.DB，免费版每天 10 万行写入），KV 只作兜底。
+// KV 免费版每天只能写 1000 次，同步频繁时会写满报 500，所以迁 D1。
+// 旧 KV 里的数据会在首次读取时自动搬进 D1，之后只读写 D1。
+let _tableReady = null;
+function ensureTable(env) {
+  if (!env.DB) return Promise.resolve();
+  if (!_tableReady) {
+    _tableReady = env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0)"
+    ).run().catch((e) => { _tableReady = null; throw e; });
+  }
+  return _tableReady;
+}
+async function storeGet(env, kvName, key) {
+  if (env.DB) {
+    await ensureTable(env);
+    const row = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(key).first();
+    if (row) return row.value;
+    const kv = env[kvName];
+    if (kv) {
+      const old = await kv.get(key);
+      if (old != null) {
+        try { await storePut(env, kvName, key, old); } catch {}
+        return old;
+      }
+    }
+    return null;
+  }
+  const kv = env[kvName];
+  return kv ? kv.get(key) : null;
+}
+async function storePut(env, kvName, key, value) {
+  if (env.DB) {
+    await ensureTable(env);
+    await env.DB.prepare(
+      "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).bind(key, value, Date.now()).run();
+    return;
+  }
+  await env[kvName].put(key, value);
+}
+
 function requestPassword(request) {
   const auth = request.headers.get("Authorization") || "";
   const pw = request.headers.get("X-Sync-Password") ||
@@ -95,7 +139,7 @@ async function authGate(request, env, pw) {
   const wait = rlCheck(ip);
   if (wait > 0) return `locked:${wait}`;
   let ok = false;
-  const stored = env.DATA ? await env.DATA.get("auth:hash") : null;
+  const stored = await storeGet(env, "DATA", "auth:hash");
   if (pw && stored && stored.startsWith("pbkdf2$")) ok = await pbkdf2Verify(pw, stored);
   else if (pw && stored) ok = await timingSafeEqual(await sha256Hex(pw), stored); // 旧版哈希兼容
   else if (pw && env.SYNC_PASSWORD) ok = await timingSafeEqual(pw, env.SYNC_PASSWORD);
@@ -104,7 +148,7 @@ async function authGate(request, env, pw) {
     rlMap.delete(ip);
     // 旧版 SHA-256 哈希或初始密码：成功后自动升级为 PBKDF2 加盐哈希
     if (!stored || !stored.startsWith("pbkdf2$")) {
-      try { await env.DATA.put("auth:hash", await pbkdf2Hash(pw)); } catch {}
+      try { await storePut(env, "DATA", "auth:hash", await pbkdf2Hash(pw)); } catch {}
     }
     return "ok";
   }
@@ -134,7 +178,7 @@ export default {
       const next = typeof body.newPassword === "string" ? body.newPassword : "";
       if (next.length < MIN_PASSWORD || next.length > MAX_PASSWORD)
         return json({ error: "password too short" }, 400);
-      await env.DATA.put("auth:hash", await pbkdf2Hash(next));
+      await storePut(env, "DATA", "auth:hash", await pbkdf2Hash(next));
       return json({ ok: true });
     }
 
@@ -142,7 +186,7 @@ export default {
       const gate = await authGate(request, env, requestPassword(request));
       if (gate !== "ok") return authFail(gate);
       if (request.method === "GET") {
-        const raw = await env.DATA.get("asmr-data");
+        const raw = await storeGet(env, "DATA", "asmr-data");
         return new Response(
           raw || JSON.stringify({ records: [], categories: [], settings: {}, tombstones: {}, updatedAt: 0 }),
           { headers: { "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -156,7 +200,18 @@ export default {
         let parsed;
         try { parsed = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
         if (!parsed || !Array.isArray(parsed.records)) return json({ error: "bad shape" }, 400);
-        await env.DATA.put("asmr-data", body);
+        // Skip the KV write when content is unchanged (ignoring updatedAt):
+        // free-tier KV allows only 1000 writes/day.
+        const existing = await storeGet(env, "DATA", "asmr-data");
+        if (existing) {
+          try {
+            const prev = JSON.parse(existing);
+            const core = d => JSON.stringify({ records: d.records, categories: d.categories, settings: d.settings, tombstones: d.tombstones });
+            if (core(prev) === core(parsed))
+              return json({ ok: true, skipped: true, updatedAt: prev.updatedAt || parsed.updatedAt || Date.now() });
+          } catch {}
+        }
+        await storePut(env, "DATA", "asmr-data", body);
         return json({ ok: true, updatedAt: parsed.updatedAt || Date.now() });
       }
       return json({ error: "method" }, 405);
